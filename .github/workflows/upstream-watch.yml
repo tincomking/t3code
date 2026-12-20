@@ -1,0 +1,44 @@
+name: Upstream release watch
+
+# Fork-only: opens an issue (assigned to the fork owner, so GitHub notifies
+# them) whenever pingdotgg/t3code publishes a new stable release.
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  contents: read
+
+jobs:
+  check:
+    if: github.repository != 'pingdotgg/t3code'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      UPSTREAM: pingdotgg/t3code
+    steps:
+      - name: Open an issue for a new upstream stable release
+        run: |
+          set -euo pipefail
+          tag=$(gh api "repos/$UPSTREAM/releases/latest" -q .tag_name)
+          url=$(gh api "repos/$UPSTREAM/releases/latest" -q .html_url)
+          title="Upstream release $tag"
+          existing=$(gh issue list -R "$GITHUB_REPOSITORY" --state all --limit 200 \
+            --search "\"$title\" in:title" --json title \
+            -q "[.[] | select(.title == \"$title\")] | length")
+          if [ "$existing" != "0" ]; then
+            echo "Already reported: $title"
+            exit 0
+          fi
+          behind=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...${UPSTREAM%%/*}:main" -q .ahead_by || echo "?")
+          gh issue create -R "$GITHUB_REPOSITORY" \
+            --title "$title" \
+            --assignee "$GITHUB_REPOSITORY_OWNER" \
+            --body "Upstream published **$tag**: $url
+
+          This fork's \`main\` is $behind commits behind \`$UPSTREAM\` main.
+
+          To update: \`git fetch upstream && git switch main && git merge --ff-only upstream/main && git push origin main\`, then merge \`main\` into \`custom\`."
